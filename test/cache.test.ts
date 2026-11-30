@@ -17,12 +17,12 @@ function fakePi() {
 			handlers.set(name, [...(handlers.get(name) ?? []), handler])
 		},
 		fire(name: string, event: unknown, ctx: unknown) {
-			for (const handler of handlers.get(name) ?? []) handler(event, ctx)
+			return Promise.all((handlers.get(name) ?? []).map((handler) => handler(event, ctx)))
 		},
 	}
 }
 
-function fakeCtx(branch: unknown[] = [], model: unknown = { id: "m" }) {
+function fakeCtx(branch: unknown[] | Promise<unknown[]> = [], model: unknown = { id: "m" }) {
 	return {
 		hasUI: true,
 		model,
@@ -105,7 +105,7 @@ describe("trackCacheStatus", () => {
 		expect(ctx.ui.setStatus).not.toHaveBeenCalled()
 	})
 
-	test("session_start picks up the last reply on the branch", () => {
+	test.each(["sync", "async"])("session_start picks up the last reply on a branch read via %s", async (kind) => {
 		jest.useFakeTimers()
 		setSystemTime(new Date(10 * H))
 		const pi = fakePi()
@@ -115,16 +115,43 @@ describe("trackCacheStatus", () => {
 			{ type: "message", message: { role: "assistant", timestamp: 10 * H - 8 * M } },
 			{ type: "message", message: { role: "user", timestamp: 10 * H - M } },
 		]
-		const ctx = fakeCtx(branch)
-		pi.fire("session_start", {}, ctx)
+		const ctx = fakeCtx(kind === "async" ? Promise.resolve(branch) : branch)
+		await pi.fire("session_start", {}, ctx)
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("omo-cache", "🔥 52m")
 	})
 
-	test("no reply yet or a model switch shows a cold cache without a count", () => {
+	test.each([
+		["message_start", "🔥 60m"],
+		["model_select", "🧊"],
+		["session_shutdown", undefined],
+	] as const)("a late branch read cannot overwrite %s", async (event, expected) => {
+		jest.useFakeTimers()
+		setSystemTime(new Date(10 * H))
+		const pi = fakePi()
+		trackCacheStatus(pi, () => 3600)
+		const branch = Promise.withResolvers<unknown[]>()
+		const ctx = fakeCtx(branch.promise)
+		const start = pi.fire("session_start", {}, ctx)
+		await pi.fire(event, reply, ctx)
+		branch.resolve([{ type: "message", message: { role: "assistant", timestamp: 10 * H - 8 * M } }])
+		await start
+		if (event === "session_shutdown") expect(ctx.ui.setStatus).not.toHaveBeenCalled()
+		else expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("omo-cache", expected)
+	})
+
+	test("a rejected branch read shows a cold cache", async () => {
+		const pi = fakePi()
+		trackCacheStatus(pi, () => 3600)
+		const ctx = fakeCtx(Promise.reject(new Error("unavailable")))
+		await pi.fire("session_start", {}, ctx)
+		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("omo-cache", "🧊")
+	})
+
+	test("no reply yet or a model switch shows a cold cache without a count", async () => {
 		const pi = fakePi()
 		trackCacheStatus(pi, () => 3600)
 		const ctx = fakeCtx()
-		pi.fire("session_start", {}, ctx)
+		await pi.fire("session_start", {}, ctx)
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("omo-cache", "🧊")
 		pi.fire("message_start", reply, ctx)
 		pi.fire("model_select", {}, ctx)

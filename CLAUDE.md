@@ -23,11 +23,9 @@ Work in a worktree on a branch and land changes through a PR; the `test` check (
 - `getExtensionStatuses()` returns the live `Map`, not a copy.
 - The footer sorts statuses by key with `localeCompare`. Renamed keys decide the order.
 - On reload senpi resets the footer, so the wrapper must be put back on the new provider.
-- `ui.notify(text, "info")` (`showStatus`) overwrites the status line right above it, so a second notice replaces the builtin TPS line. runtime.ts runs a private instance of senpi's builtin `tps.js` (resolved like resource-loader: `<packageDir>/core/...` or `<packageDir>/dist/core/extensions/builtin/tps.js`) and sends one `TPS ...\n⏱ ...` notice.
+- `ui.notify(text, "info")` (`showStatus`) overwrites the adjacent status line. Senpi's `ExtensionRunner` returns the same wrapped TUI `ctx.ui` to each handler. `runtime.ts` temporarily observes `notify` on that object during a run and repeats the native TPS notice with the `⏱` line below; if TPS doesn't appear, it shows the time alone. No builtin files or bundle chunks are imported.
 - `agent-session` awaits every extension's `agent_end` handler before it emits `agent_settled`, so the notice sent on `agent_settled` always lands after the builtin's.
-- senpi 2026.11.3-3 (omo 5.1.61): the goal extension's `agent_settled` handler arms the `providerRetry` timer (`goal_continuation_timer_state` on `pi.events`) and then posts an info `Goal paused until ...` notice. runtime.ts drops that run's time line when it sees the timer armed, so the pause notice is not replaced.
-- senpi 2026.11.5-1 (omo 5.1.62): an exhausted fallback chain also arms `providerRetry`, but posts no pause notice; that `agent_settled` event carries `fallbackExhausted`, and runtime.ts keeps the time line for it.
-- senpi 2026.11.11 (omo 5.1.70): every usage or rate limit refusal arms `providerRetry`, a bare 429 included, but the pause notice is posted only when goal `provider-retry.js` `providerRetryAt(messages, now)` finds a reset. runtime.ts loads that module next to `tps.js` and keeps the time line when it finds none; if the module cannot be loaded, every armed settle drops the line as before.
+- The goal extension posts `Goal paused until ...` for a provider limit with a reset. Preserve the actual notice instead of reinterpreting the reset. Bare 429 and exhausted fallback retries don't post it and keep the time line. When observation isn't possible, an armed `providerRetry` timer conservatively suppresses the line unless `fallbackExhausted` is present.
 
 ## Invariants
 

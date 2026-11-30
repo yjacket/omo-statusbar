@@ -60,7 +60,7 @@ TPS 61.2 tok/s. Cache hit 98.1%, 41.3s
 ⏱ 14:05:12 (3m 12s)
 ```
 
-Durations read `12s`, `3m 12s`, `1h 05m`. The line is on screen only: it isn't saved in the session file and the model never sees it. omo replaces a notice that sits right under another one, so the extension runs its own copy of senpi's tps extension (loaded from the running omo, never copied) and shows its TPS text again with the time line below. If that module can't be loaded, the time line is off and omo's own TPS line is left alone; a warning says so once.
+Durations read `12s`, `3m 12s`, `1h 05m`. The line is on screen only: it isn't saved in the session file and the model never sees it. omo replaces an adjacent status notice, so the extension repeats the native TPS text with the time line below. If there's no TPS notice, it shows just the time. A goal pause notice for a provider limit takes priority.
 
 The separator between items is applied by this extension, not by omo.
 
