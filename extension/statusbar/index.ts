@@ -1,10 +1,10 @@
-import { getAgentDir, getPackageDir } from "@code-yeongyu/senpi";
+import { getAgentDir } from "@code-yeongyu/senpi";
 import { trackCacheStatus } from "./cache.ts";
 import { arrangeStatuses, type Config, emptyConfig, mergeKeys } from "./arrange.ts";
 import { configPath, loadConfig, readablePath, saveConfig } from "./config.ts";
 import { GIT_STATUS_KEY, gitStatusText, readChangeCount } from "./git.ts";
 import { type PickerState, StatusPicker } from "./picker.ts";
-import { loadBuiltinTps, loadProviderRetryAt, type RetryAt, type TpsFactory, trackRunTime } from "./runtime.ts";
+import { trackRunTime } from "./runtime.ts";
 
 const PATCH = Symbol.for("omo-statusbar.patch");
 const EDITOR_OVERLAY = { width: "96%", maxHeight: "80%", minWidth: 40, margin: 1 } as const;
@@ -22,11 +22,9 @@ export function createStatusbar(
 	pi: any,
 	deps: {
 		agentDir?: () => string;
-		loadTps?: () => Promise<TpsFactory>;
-		loadRetryAt?: () => Promise<RetryAt>;
 		now?: () => number;
 	} = {},
-): Promise<void> {
+): void {
 	trackCacheStatus(pi);
 	let config: Config = emptyConfig();
 	let configFile: string | undefined;
@@ -39,7 +37,6 @@ export function createStatusbar(
 	let gitRerun = false;
 	let notify: ((message: string, level: "warning" | "error") => void) | undefined;
 	const warned = new Set<string>();
-	let runTimeError: string | undefined;
 	let dirty = false;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -150,7 +147,6 @@ export function createStatusbar(
 		try {
 			if (!ctx.hasUI || ctx.mode !== "tui") return;
 			notify = (message, level) => ctx.ui.notify(message, level);
-			if (runTimeError) warnOnce(runTimeError);
 			const agentDir = deps.agentDir?.() ?? getAgentDir();
 			configFile = configPath(agentDir);
 			const source = readablePath(agentDir);
@@ -259,18 +255,12 @@ export function createStatusbar(
 		},
 	});
 
-	return trackRunTime(pi, {
+	trackRunTime(pi, {
 		enabled: () => config.runTime !== false,
-		loadTps: deps.loadTps ?? (() => loadBuiltinTps(getPackageDir())),
-		loadRetryAt: deps.loadRetryAt ?? (() => loadProviderRetryAt(getPackageDir())),
 		now: deps.now,
-		onError: (message) => {
-			runTimeError = message;
-			if (notify) warnOnce(message);
-		},
 	});
 }
 
 export default function (pi: any): void {
-	void createStatusbar(pi);
+	createStatusbar(pi);
 }

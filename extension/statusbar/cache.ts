@@ -43,6 +43,7 @@ export function trackCacheStatus(pi: any, ttlSeconds: (model: unknown) => number
 	let until: number | null | undefined // undefined: no TTL, show nothing; null: never warmed
 	let statusCtx: any
 	let timer: ReturnType<typeof setTimeout> | undefined
+	let revision = 0
 
 	// Redraws the status, then re-arms itself for the moment the text changes. It runs outside
 	// senpi's handler dispatch, so a stale ctx (reload, session switch) ends the chain.
@@ -62,6 +63,7 @@ export function trackCacheStatus(pi: any, ttlSeconds: (model: unknown) => number
 	}
 
 	const track = (ctx: any, startedAt: number | undefined) => {
+		revision++
 		statusCtx = ctx
 		const ttl = ttlSeconds(ctx?.model)
 		until = ttl === undefined ? undefined : startedAt === undefined ? null : startedAt + ttl * 1000
@@ -72,20 +74,23 @@ export function trackCacheStatus(pi: any, ttlSeconds: (model: unknown) => number
 		if (event?.message?.role === "assistant") track(ctx, Date.now())
 	})
 	// Start, reload and session switch: pick the count up from the last reply on the branch.
-	pi.on("session_start", (_event: unknown, ctx: any) => {
+	pi.on("session_start", async (_event: unknown, ctx: any) => {
+		const reading = ++revision
+		if (!ctx?.hasUI) return
 		let startedAt: unknown
 		try {
-			const branch = ctx?.sessionManager?.getBranch?.() ?? []
-			const replies = branch.filter((entry: any) => entry?.type === "message" && entry.message?.role === "assistant")
-			startedAt = replies.at(-1)?.message?.timestamp
+			const branch = (await ctx.sessionManager?.getBranch?.()) ?? []
+			startedAt = branch.findLast((entry: any) => entry?.type === "message" && entry.message?.role === "assistant")?.message?.timestamp
 		} catch {
 			startedAt = undefined
 		}
-		track(ctx, typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : undefined)
+		// An old read must not overwrite a newer reply, model selection or session.
+		if (reading === revision) track(ctx, typeof startedAt === "number" && Number.isFinite(startedAt) ? startedAt : undefined)
 	})
 	// The prompt cache belongs to one model, so a newly selected model starts cold.
 	pi.on("model_select", (_event: unknown, ctx: any) => track(ctx, undefined))
 	pi.on("session_shutdown", () => {
+		revision++
 		until = undefined
 		show()
 		statusCtx = undefined
